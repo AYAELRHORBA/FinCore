@@ -1,0 +1,24 @@
+# FinCore configuration. Copy to config/project.yaml and adapt.
+# No secrets here: credentials come from environment variables (see .env.example).
+
+catalog:
+  catalog: fincore
+  raw_schema: raw
+  bronze_schema: bronze
+  silver_schema: silver
+  gold_schema: gold
+  audit_schema: audit
+  landing_volume: /Volumes/fincore/raw/landing
+
+generation:
+  seed: 42
+  payments: 10000
+  batches: 5
+  start_date: "2026-01-01"
+  merchants: 120
+
+reconciliation:
+  # Fictional, configurable business rules - not banking regulation.
+  settlement_deadline_days: 2
+  accounting_deadline_days: 2
+  amount_tolerance: "0.00"
