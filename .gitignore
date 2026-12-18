@@ -221,3 +221,13 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# FinCore
+data/landing/
+data/generated/
+config/project.yaml
+.databrickscfg
+profiles.yml
+transformations/target/
+transformations/dbt_packages/
+transformations/logs/
