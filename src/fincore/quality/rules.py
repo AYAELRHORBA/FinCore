@@ -11,8 +11,9 @@ PySpark job applies the same rules as column expressions.
 
 from __future__ import annotations
 
+import re
 from datetime import datetime
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 
 from fincore.contracts import SUPPORTED_CURRENCIES, SourceContract
 
@@ -23,19 +24,36 @@ UNSUPPORTED_CURRENCY = "UNSUPPORTED_CURRENCY"
 ILLEGAL_STATUS = "ILLEGAL_STATUS"
 NON_POSITIVE_AMOUNT = "NON_POSITIVE_AMOUNT"
 INVALID_FEE = "INVALID_FEE"
+# Raised by the ingestion and Silver jobs rather than by a single-field check.
+MALFORMED_RECORD = "MALFORMED_RECORD"
+VERSION_CONFLICT = "VERSION_CONFLICT"
+
+# Shared by this module and the Silver PySpark job, so both accept the same text.
+# A value must fit DECIMAL(18,2) exactly: money is never rounded silently.
+DECIMAL_PATTERN = r"^[+-]?[0-9]{1,16}(\.[0-9]{1,2}0*)?$"
+TIMESTAMP_PATTERN = (
+    r"^[0-9]{4}-[0-9]{2}-[0-9]{2}"
+    r"([T ][0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,6})?(Z|[+-][0-9]{2}:[0-9]{2})?)?$"
+)
+
+AMOUNT_FIELDS = {
+    "payments": "amount",
+    "settlements": "gross_amount",
+    "accounting": "booked_amount",
+}
 
 
 def _parse_decimal(value: object) -> Decimal | None:
-    try:
-        number = Decimal(str(value))
-    except (InvalidOperation, ValueError):
-        return None
-    return number if number.is_finite() else None
+    text = str(value).strip()
+    return Decimal(text) if re.match(DECIMAL_PATTERN, text) else None
 
 
 def _parse_timestamp(value: object) -> datetime | None:
+    text = str(value).strip()
+    if not re.match(TIMESTAMP_PATTERN, text):
+        return None
     try:
-        return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        return datetime.fromisoformat(text.replace("Z", "+00:00"))
     except ValueError:
         return None
 
@@ -63,12 +81,7 @@ def validate_record(record: dict, contract: SourceContract) -> list[str]:
     if status and status not in contract.allowed_statuses:
         reasons.add(ILLEGAL_STATUS)
 
-    amount_field = {
-        "payments": "amount",
-        "settlements": "gross_amount",
-        "accounting": "booked_amount",
-    }[contract.source_system]
-    amount = _parse_decimal(record.get(amount_field))
+    amount = _parse_decimal(record.get(AMOUNT_FIELDS[contract.source_system]))
     if amount is not None and amount <= 0:
         reasons.add(NON_POSITIVE_AMOUNT)
 

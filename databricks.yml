@@ -1,0 +1,19 @@
+# Databricks bundle: deploys the job and the dashboard.
+#   databricks bundle deploy --var="warehouse_id=<id>"
+bundle:
+  name: fincore
+
+variables:
+  catalog:
+    description: Unity Catalog catalog that holds every FinCore schema
+    default: fincore
+  warehouse_id:
+    description: SQL warehouse used by dbt and by the dashboard
+
+include:
+  - orchestration/*.yml
+
+targets:
+  dev:
+    mode: development
+    default: true

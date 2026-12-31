@@ -82,7 +82,7 @@ flowchart LR
 
     GD --> DASH[Financial operations<br/>dashboard]
     JOB{{Lakeflow Jobs}} -. orchestrates .-> Databricks
-    GHA{{GitHub Actions<br/>Ruff + pytest}} -. validates code .-> JOB
+    GHA{{GitHub Actions<br/>Ruff + pytest + pipeline tests}} -. validates code .-> JOB
 ```
 
 Detailed design: [`docs/architecture.md`](docs/architecture.md).
@@ -145,7 +145,7 @@ flowchart TD
 All applicable reason flags are kept next to the primary status, so a payment with both an amount and an
 accounting discrepancy is never under-reported. Settlements or accounting entries whose payment does not
 exist are detected separately as **orphans** (anti-join against *all* payments, so records of failed
-payments are not mislabelled).
+payments are not mislabelled); those are reported as `INELIGIBLE_PAYMENT`.
 
 Exceptions have a lifecycle — `first_seen_at`, `last_seen_at`, `resolved_at`, `OPEN`/`RESOLVED` — and a
 status history: a late settlement resolves the exception, a new discrepancy reopens it.
@@ -159,7 +159,7 @@ Rules, precedence and acceptance scenarios: [`docs/reconciliation_rules.md`](doc
 | Same batch replayed | Bronze row identity `(source, batch_id, file_sha256, row_position)` → no duplicate rows; same business state |
 | Exact duplicate record | Dropped during Silver deduplication |
 | Older version arrives after a newer one | Silver row unchanged (`MERGE` updates only newer `updated_at`) |
-| Two versions with the same timestamp but different content | Flagged as a conflict, never chosen arbitrarily |
+| Two versions with the same timestamp but different content | Flagged as a conflict (`VERSION_CONFLICT` in quarantine), never chosen arbitrarily |
 | Late settlement or accounting | Reconciliation re-evaluated; exception resolved |
 | No new files, time passes | Run with a later `as_of` moves pending records to overdue |
 | Failure after a write but before checkpoint | Rerun is idempotent; checkpoints advance only after successful writes |
@@ -215,6 +215,9 @@ erDiagram
     }
 ```
 
+`gold.reconciliation_runs` also keeps one row per evaluated `as_of`. dbt builds these tables in the
+`gold_build` schema; they are copied to `gold` only after the quality gate has passed.
+
 **Dashboard KPIs** (built on Gold only): eligible payments, reconciliation rate (reconciled / eligible),
 pending payments, open overdue exceptions, orphan records, gross / settled / booked volumes, monetary
 discrepancies and daily trends.
@@ -246,7 +249,7 @@ records every run in the `audit` schema:
 | Storage | Delta Lake, Unity Catalog (catalog, schemas, volumes) |
 | Transformation | dbt Core (`dbt-databricks`) |
 | Sources | PostgreSQL, CSV, JSON Lines |
-| Orchestration | Lakeflow Jobs |
+| Orchestration | Lakeflow Jobs, deployed with a Databricks bundle |
 | Quality & testing | Data contracts, quarantine, dbt tests, pytest |
 | CI | GitHub Actions, Ruff |
 
@@ -254,24 +257,31 @@ records every run in the `audit` schema:
 
 ```
 FinCore/
-├── .github/workflows/ci.yml        # Ruff + pytest on every push / PR
+├── .github/workflows/ci.yml        # Ruff, unit and integration tests on every push / PR
+├── databricks.yml                  # bundle: deploys the job and the dashboard
 ├── config/project.example.yaml     # catalog, generation and reconciliation settings
 ├── docs/                           # architecture, contracts, rules, decisions, runbook
 ├── notebooks/                      # Databricks entry points (thin; logic lives in src/)
 │   ├── 00_environment_check.py
-│   └── 01_bootstrap.py             # catalog, schemas, volume, audit tables
+│   ├── 01_bootstrap.py             # catalog, schemas, volume, tables
+│   ├── 02_ … 06_                   # one notebook per job task
+│   └── 90_record_failure.py        # marks a failed run in the audit schema
+├── sql/                            # PostgreSQL schema of the payment system
 ├── src/fincore/
 │   ├── contracts.py                # source data contracts (single source of truth)
 │   ├── config.py                   # typed YAML configuration
 │   ├── generation/                 # deterministic synthetic sources + edge cases
-│   ├── ingestion/                  # batch manifests, Bronze ingestion
+│   ├── ingestion/                  # PostgreSQL extract, batch manifests, Bronze ingestion
 │   ├── silver/                     # validation, deduplication, MERGE
-│   ├── quality/                    # structural rules and reason codes
+│   ├── quality/                    # structural rules, reason codes, quality gate
 │   ├── reconciliation/             # reference implementation of the rules
-│   └── audit/                      # run and metric logging
+│   ├── audit/                      # run and metric logging
+│   ├── storage.py                  # Unity Catalog tables and MERGE
+│   ├── pipeline.py                 # the stages, in job order
+│   └── local.py                    # same pipeline on one machine, without Databricks
 ├── transformations/                # dbt project (Gold)
 ├── orchestration/                  # Lakeflow Jobs definition
-├── dashboard/                      # dashboard definition and screenshots
+├── dashboard/                      # dashboard definition
 └── tests/                          # unit and integration tests
 ```
 
@@ -296,11 +306,26 @@ missing and late settlements, amount and accounting mismatches, ambiguous matche
 versions, invalid records and orphans. Expected cases are written to `expected_cases.csv`, never into the
 source files.
 
-### 3. Run on Databricks
-1. Add the repository to the workspace as a Git folder.
-2. Run `notebooks/01_bootstrap.py` to create the catalog, schemas, landing volume and audit tables.
-3. Upload `data/landing/<source>/batch_NNNN/` to `/Volumes/fincore/raw/landing/`.
-4. Run the FinCore Lakeflow job with an `as_of` parameter.
+### 3. Run the whole pipeline locally (optional)
+```bash
+pip install -e ".[local]"        # Spark, Delta and dbt; needs Java 17 or 21
+python -m fincore.local --as-of 2026-01-10T00:00:00Z
+```
+
+### 4. Run on Databricks
+1. Install the [Databricks CLI](https://docs.databricks.com/dev-tools/cli/install.html) and run
+   `databricks auth login`.
+2. Deploy the code, the job and the dashboard:
+   `databricks bundle deploy --var="warehouse_id=<sql-warehouse-id>"`.
+3. In the deployed folder, run `notebooks/01_bootstrap.py` to create the catalog, schemas, landing
+   volume and tables.
+4. Upload the batches: `databricks fs cp -r data/landing dbfs:/Volumes/fincore/raw/landing --overwrite`.
+5. Run the job with an `as_of` parameter:
+   `databricks bundle run fincore_reconciliation --params as_of=2026-01-10T00:00:00Z`
+   (add the same `--var` as in step 2).
+
+To start from PostgreSQL, or to replay the five days one by one, follow the
+[runbook](docs/runbook.md).
 
 Operations guide: [`docs/runbook.md`](docs/runbook.md).
 
@@ -310,10 +335,11 @@ Operations guide: [`docs/runbook.md`](docs/runbook.md).
 |---|---|---|
 | Unit | Data contracts, quality rules, manifests, generator determinism, every reconciliation scenario | `tests/unit/` — runs in CI |
 | Data | Uniqueness, not-null, accepted values, relationships, fact grain, totals | dbt tests |
-| Integration | Replay, late arrivals, older versions, partial-failure recovery, time-only runs | Databricks job runs |
+| Integration | Replay, late arrivals, older versions, conflicts, crash recovery, time-only runs, blocked publication, PostgreSQL extract | `tests/integration/` — real Spark, Delta tables, dbt and PostgreSQL in CI |
 
 The pure-Python reconciliation module is the **test oracle** for the SQL Gold model: both must classify
-the deterministic acceptance scenarios identically.
+the deterministic acceptance scenarios identically. An integration test compares them payment by payment
+on 2,500 generated payments, and does the same for the Python and PySpark quality rules.
 
 ## Scope
 

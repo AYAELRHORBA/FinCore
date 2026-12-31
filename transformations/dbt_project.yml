@@ -1,0 +1,33 @@
+name: fincore
+version: "1.0.0"
+config-version: 2
+profile: fincore
+
+model-paths: ["models"]
+macro-paths: ["macros"]
+test-paths: ["tests"]
+clean-targets: ["target", "dbt_packages"]
+
+vars:
+  # The Lakeflow job passes catalog, as_of and run_id on the command line.
+  catalog: fincore
+  silver_schema: silver
+  audit_schema: audit
+  as_of: null            # required, UTC, e.g. "2026-01-06T00:00:00Z"
+  run_id: null           # when set, test results are written to the audit schema
+  settlement_deadline_days: 2
+  accounting_deadline_days: 2
+  amount_tolerance: "0.00"
+
+models:
+  fincore:
+    +file_format: "{{ 'delta' if target.type == 'databricks' else 'parquet' }}"
+    staging:
+      +materialized: ephemeral
+    intermediate:
+      +materialized: ephemeral
+    marts:
+      +materialized: table
+
+on-run-end:
+  - "{{ record_test_results(results) }}"

@@ -1,0 +1,962 @@
+{
+  "datasets": [
+    {
+      "name": "kpis",
+      "displayName": "Headline figures",
+      "queryLines": [
+        "WITH payments AS (\n",
+        "  SELECT\n",
+        "    count(*) AS eligible_payments,\n",
+        "    try_divide(count_if(primary_status = 'RECONCILED'), count(*)) AS reconciliation_rate,\n",
+        "    count_if(primary_status LIKE 'PENDING%') AS pending_payments\n",
+        "  FROM fact_transaction_reconciliation\n",
+        "),\n",
+        "exceptions AS (\n",
+        "  SELECT\n",
+        "    count_if(reason LIKE 'MISSING%') AS open_overdue_exceptions,\n",
+        "    count_if(reason = 'ORPHAN_RECORD') AS orphan_records\n",
+        "  FROM reconciliation_exceptions\n",
+        "  WHERE state = 'OPEN'\n",
+        "),\n",
+        "volumes AS (\n",
+        "  SELECT\n",
+        "    sum(gross_volume) AS gross_volume,\n",
+        "    sum(settled_net_volume) AS settled_volume,\n",
+        "    sum(booked_volume) AS booked_volume,\n",
+        "    sum(discrepancy_amount) AS discrepancy_amount\n",
+        "  FROM agg_daily_reconciliation\n",
+        ")\n",
+        "SELECT payments.*, exceptions.*, volumes.*\n",
+        "FROM payments CROSS JOIN exceptions CROSS JOIN volumes"
+      ]
+    },
+    {
+      "name": "daily_rate",
+      "displayName": "Daily reconciliation rate",
+      "queryLines": [
+        "SELECT\n",
+        "  payment_date,\n",
+        "  reconciled_payments / eligible_payments AS reconciliation_rate,\n",
+        "  discrepancy_amount\n",
+        "FROM agg_daily_reconciliation"
+      ]
+    },
+    {
+      "name": "daily_volumes",
+      "displayName": "Daily volumes",
+      "queryLines": [
+        "SELECT payment_date, 'Gross' AS volume_type, gross_volume AS amount\n",
+        "FROM agg_daily_reconciliation\n",
+        "UNION ALL\n",
+        "SELECT payment_date, 'Settled (net)', settled_net_volume FROM agg_daily_reconciliation\n",
+        "UNION ALL\n",
+        "SELECT payment_date, 'Booked', booked_volume FROM agg_daily_reconciliation"
+      ]
+    },
+    {
+      "name": "open_by_reason",
+      "displayName": "Open exceptions by reason",
+      "queryLines": [
+        "SELECT reason, count(*) AS exceptions\n",
+        "FROM reconciliation_exceptions\n",
+        "WHERE state = 'OPEN'\n",
+        "GROUP BY reason"
+      ]
+    },
+    {
+      "name": "open_exceptions",
+      "displayName": "Open exception queue",
+      "queryLines": [
+        "SELECT\n",
+        "  e.reason,\n",
+        "  e.source_system,\n",
+        "  e.source_key,\n",
+        "  e.payment_id,\n",
+        "  f.merchant_id,\n",
+        "  f.payment_amount,\n",
+        "  e.first_seen_at,\n",
+        "  e.last_seen_at\n",
+        "FROM reconciliation_exceptions AS e\n",
+        "LEFT JOIN fact_transaction_reconciliation AS f ON e.payment_id = f.payment_id\n",
+        "WHERE e.state = 'OPEN'\n",
+        "ORDER BY e.first_seen_at, f.payment_amount DESC"
+      ]
+    },
+    {
+      "name": "lifecycle",
+      "displayName": "Exceptions opened and resolved per run",
+      "queryLines": [
+        "SELECT\n",
+        "  date_format(as_of, 'yyyy-MM-dd HH:mm') AS run_as_of,\n",
+        "  CASE\n",
+        "    WHEN to_state = 'RESOLVED' THEN 'Resolved'\n",
+        "    WHEN from_state = 'RESOLVED' THEN 'Reopened'\n",
+        "    ELSE 'Opened'\n",
+        "  END AS transition,\n",
+        "  count(*) AS exceptions\n",
+        "FROM exception_status_history\n",
+        "GROUP BY ALL"
+      ]
+    }
+  ],
+  "pages": [
+    {
+      "name": "operations",
+      "displayName": "Operations",
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layout": [
+        {
+          "widget": {
+            "name": "title",
+            "multilineTextboxSpec": {
+              "lines": [
+                "# FinCore - Financial operations\nEvery figure comes from the published Gold tables. All data is synthetic, in MAD."
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 6,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "eligible_payments",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "kpis",
+                  "fields": [
+                    {
+                      "name": "eligible_payments",
+                      "expression": "`eligible_payments`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "eligible_payments",
+                  "displayName": "Eligible payments",
+                  "format": {
+                    "type": "number-plain",
+                    "abbreviation": "none",
+                    "decimalPlaces": {
+                      "type": "exact",
+                      "places": 0
+                    }
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Eligible payments"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 2,
+            "width": 2,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "reconciliation_rate",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "kpis",
+                  "fields": [
+                    {
+                      "name": "reconciliation_rate",
+                      "expression": "`reconciliation_rate`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "reconciliation_rate",
+                  "displayName": "Reconciliation rate",
+                  "format": {
+                    "type": "number-percent",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 1
+                    }
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Reconciliation rate"
+              }
+            }
+          },
+          "position": {
+            "x": 2,
+            "y": 2,
+            "width": 2,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "pending_payments",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "kpis",
+                  "fields": [
+                    {
+                      "name": "pending_payments",
+                      "expression": "`pending_payments`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "pending_payments",
+                  "displayName": "Pending payments",
+                  "format": {
+                    "type": "number-plain",
+                    "abbreviation": "none",
+                    "decimalPlaces": {
+                      "type": "exact",
+                      "places": 0
+                    }
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Pending payments"
+              }
+            }
+          },
+          "position": {
+            "x": 4,
+            "y": 2,
+            "width": 2,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "open_overdue_exceptions",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "kpis",
+                  "fields": [
+                    {
+                      "name": "open_overdue_exceptions",
+                      "expression": "`open_overdue_exceptions`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "open_overdue_exceptions",
+                  "displayName": "Open overdue exceptions",
+                  "format": {
+                    "type": "number-plain",
+                    "abbreviation": "none",
+                    "decimalPlaces": {
+                      "type": "exact",
+                      "places": 0
+                    }
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Open overdue exceptions"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 5,
+            "width": 2,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "orphan_records",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "kpis",
+                  "fields": [
+                    {
+                      "name": "orphan_records",
+                      "expression": "`orphan_records`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "orphan_records",
+                  "displayName": "Orphan records",
+                  "format": {
+                    "type": "number-plain",
+                    "abbreviation": "none",
+                    "decimalPlaces": {
+                      "type": "exact",
+                      "places": 0
+                    }
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Orphan records"
+              }
+            }
+          },
+          "position": {
+            "x": 2,
+            "y": 5,
+            "width": 2,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "discrepancy_amount",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "kpis",
+                  "fields": [
+                    {
+                      "name": "discrepancy_amount",
+                      "expression": "`discrepancy_amount`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "discrepancy_amount",
+                  "displayName": "Monetary discrepancies",
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "MAD",
+                    "abbreviation": "compact",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 2
+                    }
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Monetary discrepancies"
+              }
+            }
+          },
+          "position": {
+            "x": 4,
+            "y": 5,
+            "width": 2,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "gross_volume",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "kpis",
+                  "fields": [
+                    {
+                      "name": "gross_volume",
+                      "expression": "`gross_volume`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "gross_volume",
+                  "displayName": "Gross volume",
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "MAD",
+                    "abbreviation": "compact",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 2
+                    }
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Gross volume"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 8,
+            "width": 2,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "settled_volume",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "kpis",
+                  "fields": [
+                    {
+                      "name": "settled_volume",
+                      "expression": "`settled_volume`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "settled_volume",
+                  "displayName": "Settled volume (net)",
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "MAD",
+                    "abbreviation": "compact",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 2
+                    }
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Settled volume (net)"
+              }
+            }
+          },
+          "position": {
+            "x": 2,
+            "y": 8,
+            "width": 2,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "booked_volume",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "kpis",
+                  "fields": [
+                    {
+                      "name": "booked_volume",
+                      "expression": "`booked_volume`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "booked_volume",
+                  "displayName": "Booked volume",
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "MAD",
+                    "abbreviation": "compact",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 2
+                    }
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Booked volume"
+              }
+            }
+          },
+          "position": {
+            "x": 4,
+            "y": 8,
+            "width": 2,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "rate_trend",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "daily_rate",
+                  "fields": [
+                    {
+                      "name": "payment_date",
+                      "expression": "`payment_date`"
+                    },
+                    {
+                      "name": "reconciliation_rate",
+                      "expression": "`reconciliation_rate`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "line",
+              "encodings": {
+                "x": {
+                  "fieldName": "payment_date",
+                  "displayName": "Payment date",
+                  "scale": {
+                    "type": "temporal"
+                  }
+                },
+                "y": {
+                  "fieldName": "reconciliation_rate",
+                  "displayName": "Reconciliation rate",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "format": {
+                    "type": "number-percent",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 1
+                    }
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Reconciliation rate by payment date"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 11,
+            "width": 3,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "discrepancy_trend",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "daily_rate",
+                  "fields": [
+                    {
+                      "name": "payment_date",
+                      "expression": "`payment_date`"
+                    },
+                    {
+                      "name": "discrepancy_amount",
+                      "expression": "`discrepancy_amount`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "payment_date",
+                  "displayName": "Payment date",
+                  "scale": {
+                    "type": "temporal"
+                  }
+                },
+                "y": {
+                  "fieldName": "discrepancy_amount",
+                  "displayName": "Discrepancies (MAD)",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Monetary discrepancies by payment date"
+              }
+            }
+          },
+          "position": {
+            "x": 3,
+            "y": 11,
+            "width": 3,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "volume_trend",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "daily_volumes",
+                  "fields": [
+                    {
+                      "name": "payment_date",
+                      "expression": "`payment_date`"
+                    },
+                    {
+                      "name": "volume_type",
+                      "expression": "`volume_type`"
+                    },
+                    {
+                      "name": "amount",
+                      "expression": "`amount`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "line",
+              "encodings": {
+                "x": {
+                  "fieldName": "payment_date",
+                  "displayName": "Payment date",
+                  "scale": {
+                    "type": "temporal"
+                  }
+                },
+                "y": {
+                  "fieldName": "amount",
+                  "displayName": "MAD",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                },
+                "color": {
+                  "fieldName": "volume_type",
+                  "displayName": "Volume",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Gross, settled and booked volumes by payment date"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 17,
+            "width": 6,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "open_reasons",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "open_by_reason",
+                  "fields": [
+                    {
+                      "name": "reason",
+                      "expression": "`reason`"
+                    },
+                    {
+                      "name": "exceptions",
+                      "expression": "`exceptions`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "exceptions",
+                  "displayName": "Open exceptions",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                },
+                "y": {
+                  "fieldName": "reason",
+                  "displayName": "Reason",
+                  "scale": {
+                    "type": "categorical",
+                    "sort": {
+                      "by": "x-reversed"
+                    }
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Open exceptions by reason"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 23,
+            "width": 3,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "lifecycle_chart",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "lifecycle",
+                  "fields": [
+                    {
+                      "name": "run_as_of",
+                      "expression": "`run_as_of`"
+                    },
+                    {
+                      "name": "transition",
+                      "expression": "`transition`"
+                    },
+                    {
+                      "name": "exceptions",
+                      "expression": "`exceptions`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "run_as_of",
+                  "displayName": "Run (as_of, UTC)",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                },
+                "y": {
+                  "fieldName": "exceptions",
+                  "displayName": "Exceptions",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                },
+                "color": {
+                  "fieldName": "transition",
+                  "displayName": "Transition",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Exceptions opened, resolved and reopened by run"
+              }
+            }
+          },
+          "position": {
+            "x": 3,
+            "y": 23,
+            "width": 3,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "exception_queue",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "open_exceptions",
+                  "fields": [
+                    {
+                      "name": "reason",
+                      "expression": "`reason`"
+                    },
+                    {
+                      "name": "source_system",
+                      "expression": "`source_system`"
+                    },
+                    {
+                      "name": "source_key",
+                      "expression": "`source_key`"
+                    },
+                    {
+                      "name": "payment_id",
+                      "expression": "`payment_id`"
+                    },
+                    {
+                      "name": "merchant_id",
+                      "expression": "`merchant_id`"
+                    },
+                    {
+                      "name": "payment_amount",
+                      "expression": "`payment_amount`"
+                    },
+                    {
+                      "name": "first_seen_at",
+                      "expression": "`first_seen_at`"
+                    },
+                    {
+                      "name": "last_seen_at",
+                      "expression": "`last_seen_at`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "reason",
+                    "displayName": "Reason"
+                  },
+                  {
+                    "fieldName": "source_system",
+                    "displayName": "Source"
+                  },
+                  {
+                    "fieldName": "source_key",
+                    "displayName": "Record"
+                  },
+                  {
+                    "fieldName": "payment_id",
+                    "displayName": "Payment"
+                  },
+                  {
+                    "fieldName": "merchant_id",
+                    "displayName": "Merchant"
+                  },
+                  {
+                    "fieldName": "payment_amount",
+                    "displayName": "Amount (MAD)"
+                  },
+                  {
+                    "fieldName": "first_seen_at",
+                    "displayName": "First seen"
+                  },
+                  {
+                    "fieldName": "last_seen_at",
+                    "displayName": "Last seen"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Open exception queue"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 29,
+            "width": 6,
+            "height": 9
+          }
+        }
+      ]
+    }
+  ]
+}

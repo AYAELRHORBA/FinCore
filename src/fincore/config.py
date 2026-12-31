@@ -21,6 +21,7 @@ class CatalogConfig:
     gold_schema: str
     audit_schema: str
     landing_volume: str
+    gold_build_schema: str = "gold_build"
 
 
 @dataclass(frozen=True)
@@ -51,9 +52,15 @@ class ProjectConfig:
         return f"{self.catalog.catalog}.{schema}.{name}"
 
 
-def load_config(path: str | Path) -> ProjectConfig:
+def load_config(path: str | Path, catalog: str | None = None) -> ProjectConfig:
+    """Load the YAML file; ``catalog`` overrides the catalog and its landing volume."""
     with open(path, encoding="utf-8") as handle:
         raw = yaml.safe_load(handle)
+    if catalog:
+        raw["catalog"]["catalog"] = catalog
+        raw["catalog"]["landing_volume"] = (
+            f"/Volumes/{catalog}/{raw['catalog']['raw_schema']}/landing"
+        )
     return ProjectConfig(
         catalog=CatalogConfig(**raw["catalog"]),
         generation=GenerationConfig(**raw["generation"]),

@@ -46,6 +46,9 @@ CASE_RATES: dict[str, float] = {
     "invalid_record": 0.01,
 }
 ORPHAN_RATE = 0.005
+# Batches are daily: three days is past the two-day deadline, so daily runs see the
+# exception open and then resolve when the data arrives.
+LATE_BY_BATCHES = 3
 
 
 @dataclass
@@ -134,7 +137,7 @@ def generate(
         if case == "missing_settlement":
             continue
         if case == "late_settlement":
-            settlement_batch = min(batch + 1, batches - 1)
+            settlement_batch = min(batch + LATE_BY_BATCHES, batches - 1)
         elif case == "amount_mismatch":
             settlement["net_amount"] = _money(net - Decimal(rng.randint(1, 5000)) / 100)
         elif case == "accounting_mismatch":
@@ -194,8 +197,10 @@ def _write_jsonl(path: Path, rows: list[dict]) -> None:
 
 
 def write_landing(batches: Batches, expected: list[dict], out_dir: str | Path,
-                  start_date: str) -> None:
+                  start_date: str, payments_out: str | Path | None = None) -> None:
+    """Write every batch. ``payments_out`` puts payments elsewhere, to seed PostgreSQL."""
     root = Path(out_dir)
+    root.mkdir(parents=True, exist_ok=True)
     start = datetime.fromisoformat(start_date).replace(tzinfo=timezone.utc)
     sources = (
         (PAYMENTS, batches.payments, "payments.csv"),
@@ -203,8 +208,9 @@ def write_landing(batches: Batches, expected: list[dict], out_dir: str | Path,
         (ACCOUNTING, batches.accounting, "accounting.jsonl"),
     )
     for contract, per_batch, filename in sources:
+        source_root = Path(payments_out) if payments_out and contract is PAYMENTS else root
         for index, rows in enumerate(per_batch, start=1):
-            batch_dir = root / contract.source_system / f"batch_{index:04d}"
+            batch_dir = source_root / contract.source_system / f"batch_{index:04d}"
             batch_dir.mkdir(parents=True, exist_ok=True)
             path = batch_dir / filename
             if contract.file_format == "csv":
@@ -229,11 +235,13 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Generate FinCore synthetic sources.")
     parser.add_argument("--config", default="config/project.yaml")
     parser.add_argument("--out", default="data/landing")
+    parser.add_argument("--payments-out",
+                        help="write payments/ under this folder instead, to load PostgreSQL")
     args = parser.parse_args()
     cfg = load_config(args.config).generation
     batches, expected = generate(cfg.seed, cfg.payments, cfg.batches, cfg.start_date,
                                  cfg.merchants)
-    write_landing(batches, expected, args.out, cfg.start_date)
+    write_landing(batches, expected, args.out, cfg.start_date, args.payments_out)
     total = sum(len(b) for b in batches.payments)
     print(f"Wrote {cfg.batches} batches ({total} payment rows) to {args.out}")
 

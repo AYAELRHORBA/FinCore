@@ -231,3 +231,13 @@ profiles.yml
 transformations/target/
 transformations/dbt_packages/
 transformations/logs/
+
+# FinCore local data and Databricks bundle state
+data/source/
+data/state/
+data/lakehouse/
+.databricks/
+metastore_db/
+derby.log
+# This profile holds no secret: every value comes from an environment variable.
+!transformations/profiles/profiles.yml

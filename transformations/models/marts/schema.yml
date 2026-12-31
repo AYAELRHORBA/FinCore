@@ -1,0 +1,156 @@
+version: 2
+
+models:
+  - name: dim_date
+    description: One UTC calendar date.
+    columns:
+      - name: date_day
+        description: Calendar date.
+        data_tests:
+          - unique
+          - not_null
+
+  - name: dim_merchant
+    description: One merchant.
+    columns:
+      - name: merchant_id
+        description: Merchant identifier.
+        data_tests:
+          - unique
+          - not_null
+
+  - name: fact_transaction_reconciliation
+    description: One eligible (SUCCESS) payment, matched and classified at as_of.
+    columns:
+      - name: payment_id
+        description: Payment identifier.
+        data_tests:
+          - unique
+          - not_null
+      - name: merchant_id
+        description: Merchant paid.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_merchant')
+                field: merchant_id
+      - name: payment_date
+        description: UTC date of the payment.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_day
+      - name: payment_amount
+        description: Amount paid by the customer, in MAD.
+        data_tests:
+          - not_null
+      - name: primary_status
+        description: Most important status, by fixed precedence.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [RECONCILED, AMBIGUOUS_MATCH, PENDING_SETTLEMENT, MISSING_SETTLEMENT, AMOUNT_MISMATCH, PENDING_ACCOUNTING, MISSING_ACCOUNTING, ACCOUNTING_MISMATCH]
+      - name: reason_flags
+        description: Every reason that applies, not only the primary one.
+        data_tests:
+          - not_null
+
+  - name: reconciliation_exceptions
+    description: One exception, with its current state. An exception is a record and a reason.
+    columns:
+      - name: exception_id
+        description: Stable hash of source system, record and reason.
+        data_tests:
+          - unique
+          - not_null
+      - name: payment_id
+        description: Payment concerned. Unknown to the payment system when the reason is ORPHAN_RECORD.
+        data_tests:
+          - not_null
+      - name: reason
+        description: Why the record needs attention.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [AMBIGUOUS_MATCH, MISSING_SETTLEMENT, AMOUNT_MISMATCH, MISSING_ACCOUNTING, ACCOUNTING_MISMATCH, ORPHAN_RECORD, INELIGIBLE_PAYMENT]
+      - name: state
+        description: OPEN or RESOLVED.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [OPEN, RESOLVED]
+      - name: first_seen_at
+        description: First run in which the exception was true.
+        data_tests:
+          - not_null
+      - name: last_seen_at
+        description: Last run in which the exception was true.
+        data_tests:
+          - not_null
+      - name: resolved_at
+        description: Run in which it stopped being true. Empty while it is open.
+
+  - name: exception_status_history
+    description: One lifecycle transition.
+    columns:
+      - name: exception_id
+        description: Exception concerned.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('reconciliation_exceptions')
+                field: exception_id
+      - name: from_state
+        description: Previous state. Empty the first time.
+      - name: to_state
+        description: New state.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [OPEN, RESOLVED]
+      - name: as_of
+        description: Run that saw the change.
+        data_tests:
+          - not_null
+
+  - name: agg_daily_reconciliation
+    description: Daily KPIs, one row per payment date.
+    columns:
+      - name: payment_date
+        description: UTC payment date.
+        data_tests:
+          - unique
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_day
+      - name: eligible_payments
+        description: Successful payments.
+        data_tests:
+          - not_null
+      - name: reconciled_payments
+        description: Payments that match in all three systems.
+        data_tests:
+          - not_null
+      - name: discrepancy_amount
+        description: Sum of the largest gap found on each payment.
+        data_tests:
+          - not_null
+
+  - name: reconciliation_runs
+    description: One evaluated as_of.
+    columns:
+      - name: as_of
+        description: Evaluation time of the run.
+        data_tests:
+          - unique
+          - not_null

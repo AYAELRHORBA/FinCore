@@ -6,7 +6,8 @@ catalog:
   raw_schema: raw
   bronze_schema: bronze
   silver_schema: silver
-  gold_schema: gold
+  gold_schema: gold            # published tables, read by the dashboard
+  gold_build_schema: gold_build  # dbt output, checked by the quality gate before publication
   audit_schema: audit
   landing_volume: /Volumes/fincore/raw/landing
 

@@ -26,4 +26,43 @@ jobs:
         run: ruff check src tests
 
       - name: Unit tests
-        run: pytest
+        run: pytest tests/unit
+
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: fincore_test
+          POSTGRES_USER: fincore
+          POSTGRES_PASSWORD: ci-only
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      POSTGRES_DB: fincore_test
+      POSTGRES_USER: fincore
+      POSTGRES_PASSWORD: ci-only
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install -e ".[local]"
+
+      - name: Integration tests (PostgreSQL, Spark, Delta, dbt)
+        run: pytest tests/integration
