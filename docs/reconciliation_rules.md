@@ -10,7 +10,7 @@ Reference implementation: `src/fincore/reconciliation/rules.py` (tested in `test
 6. Deadlines (fictional, configurable): settlement due 2 days after payment; accounting due 2 days after
    confirmed settlement. Overdue when `as_of >= due_at`. Time-only runs move pending records to overdue.
 7. Orphans are detected with anti-joins against **all** payments, so records of failed or pending payments
-   are reported as ineligible-source issues, not orphans.
+   are reported as ineligible-source issues (`INELIGIBLE_PAYMENT`), not orphans.
 
 ## Status precedence
 `AMBIGUOUS_MATCH -> PENDING/MISSING_SETTLEMENT -> AMOUNT_MISMATCH -> PENDING/MISSING_ACCOUNTING
@@ -20,6 +20,14 @@ Reference implementation: `src/fincore/reconciliation/rules.py` (tested in `test
 Stable exception identity (`payment_id` or source record + reason), `first_seen_at`, `last_seen_at`,
 `resolved_at`, state `OPEN`/`RESOLVED`. Exceptions resolve when late data arrives and reopen if the
 discrepancy recurs. Runs are keyed by `as_of`, so replays never duplicate history events.
+
+`PENDING_*` is a status, not an exception: the exception opens when the deadline passes.
+For an ambiguous payment no candidate is chosen, so its settlement and booked amounts stay empty and are
+not part of the daily volumes.
+
+## Discrepancy amount
+For each payment, the largest gap found between the amounts that should be equal. The gaps are not added
+together, because one wrong net amount usually breaks both the settlement and the accounting check.
 
 ## Acceptance scenarios
 | Scenario | Expected |

@@ -13,7 +13,8 @@ Rules (see ``docs/reconciliation_rules.md``):
 * Settlement is due ``settlement_deadline_days`` after the payment; accounting
   is due ``accounting_deadline_days`` after the confirmed settlement.
   A record is overdue when ``as_of >= due_at``.
-* Amounts are compared with exact decimal equality at two decimal places.
+* Amounts are compared at two decimal places; the default tolerance of 0.00
+  means exact equality.
 * All applicable reason flags are kept; one primary status is chosen by a
   fixed precedence for reporting.
 """
@@ -104,6 +105,7 @@ def reconcile_payment(
     entries: list[AccountingEntry],
     as_of: datetime,
     deadlines: Deadlines = Deadlines(),
+    tolerance: Decimal = Decimal("0.00"),
 ) -> ReconciliationResult:
     """Classify one eligible payment against its candidate records."""
     if payment.payment_status != "SUCCESS":
@@ -130,7 +132,7 @@ def reconcile_payment(
         gross = _money(settlement.gross_amount)
         fee = _money(settlement.fee_amount)
         net = _money(settlement.net_amount)
-        if gross != amount or gross - fee != net:
+        if abs(gross - amount) > tolerance or abs(gross - fee - net) > tolerance:
             flags.add(Status.AMOUNT_MISMATCH)
 
         if entry is None:
@@ -141,7 +143,7 @@ def reconcile_payment(
         else:
             booked = _money(entry.booked_amount)
             expected_net = amount - fee
-            if booked != expected_net or booked != net:
+            if abs(booked - expected_net) > tolerance or abs(booked - net) > tolerance:
                 flags.add(Status.ACCOUNTING_MISMATCH)
 
     primary = next((s for s in PRECEDENCE if s in flags), Status.RECONCILED)

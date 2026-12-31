@@ -1,0 +1,93 @@
+resources:
+  jobs:
+    fincore_reconciliation:
+      name: fincore_reconciliation
+      description: Loads the landed batches, reconciles the three sources and publishes Gold.
+      # Two runs at once would compete on the same tables and the same exception history.
+      max_concurrent_runs: 1
+      timeout_seconds: 3600
+
+      parameters:
+        - name: as_of          # evaluation time in UTC, e.g. 2026-01-08T00:00:00Z
+          default: "{{job.start_time.iso_datetime}}"
+        - name: catalog
+          default: ${var.catalog}
+        - name: run_id
+          default: "{{job.run_id}}"
+        - name: max_batch      # ignore later batches, to replay a delivery day by day
+          default: ""
+        - name: replay         # "true" processes finished batches again
+          default: "false"
+
+      environments:
+        - environment_key: dbt
+          spec:
+            environment_version: "4"
+            dependencies:
+              - dbt-databricks>=1.10,<2
+
+      tasks:
+        - task_key: validate_manifests
+          max_retries: 2
+          min_retry_interval_millis: 30000
+          notebook_task:
+            notebook_path: ../notebooks/02_validate_manifests.py
+
+        - task_key: bronze_ingest
+          depends_on:
+            - task_key: validate_manifests
+          max_retries: 2
+          min_retry_interval_millis: 30000
+          notebook_task:
+            notebook_path: ../notebooks/03_bronze_ingest.py
+
+        - task_key: silver_merge
+          depends_on:
+            - task_key: bronze_ingest
+          max_retries: 2
+          min_retry_interval_millis: 30000
+          notebook_task:
+            notebook_path: ../notebooks/04_silver_merge.py
+
+        - task_key: gold_dbt_build
+          depends_on:
+            - task_key: silver_merge
+          max_retries: 1
+          min_retry_interval_millis: 30000
+          environment_key: dbt
+          dbt_task:
+            project_directory: ../transformations
+            profiles_directory: profiles
+            commands:
+              - >-
+                dbt build --vars '{"as_of": "{{job.parameters.as_of}}",
+                "run_id": "{{job.parameters.run_id}}",
+                "catalog": "{{job.parameters.catalog}}",
+                "http_path": "/sql/1.0/warehouses/${var.warehouse_id}"}'
+
+        # No retry: a failed check is a result, not a transient error.
+        - task_key: quality_gate
+          depends_on:
+            - task_key: gold_dbt_build
+          notebook_task:
+            notebook_path: ../notebooks/05_quality_gate.py
+
+        - task_key: publish
+          depends_on:
+            - task_key: quality_gate
+          max_retries: 2
+          min_retry_interval_millis: 30000
+          notebook_task:
+            notebook_path: ../notebooks/06_publish.py
+
+        - task_key: record_failure
+          depends_on:
+            - task_key: validate_manifests
+            - task_key: bronze_ingest
+            - task_key: silver_merge
+            - task_key: gold_dbt_build
+            - task_key: quality_gate
+            - task_key: publish
+          run_if: AT_LEAST_ONE_FAILED
+          notebook_task:
+            notebook_path: ../notebooks/90_record_failure.py

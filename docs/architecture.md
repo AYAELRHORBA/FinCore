@@ -13,7 +13,7 @@ after landing is automated in Databricks. No database is exposed publicly.
 | Landing | UC volume `raw.landing` | Immutable source files and manifests |
 | Bronze | Delta, append-only | Raw records + ingestion metadata (`run_id`, `batch_id`, file hash, row position, raw payload); replay-safe identity |
 | Silver | Delta, `MERGE` | Typed, validated, deduplicated; one current row per business key; invalid rows to quarantine |
-| Gold | Delta via dbt | Reconciliation fact, exceptions and history, dimensions, daily KPIs |
+| Gold | Delta via dbt | Reconciliation fact, exceptions and history, dimensions, daily KPIs. Built in `gold_build`, published to `gold` |
 | Audit | Delta | Runs, batch registry, stage metrics, quality results, quarantine |
 
 ## Idempotency and recovery
@@ -26,10 +26,11 @@ after landing is automated in Databricks. No database is exposed publicly.
 ## Quality gates
 | Check | Behaviour |
 |---|---|
-| Schema / required columns | fail the batch |
-| Manifest checksum or row count | fail the batch |
+| Schema / required columns | fail the batch and block publication |
+| Manifest checksum or row count | fail the batch and block publication |
 | Null keys, bad types, currency, status, amount domain | quarantine the row with reason codes |
 | Duplicate keys | drop exact duplicates, flag conflicts |
+| Bronze rows different from the manifests, or no payments at all | block publication |
 | Silver uniqueness / not-null | block publication |
 | Gold fact grain and totals | block publication |
 | Missing cross-source record | reconciliation exception, not a quality failure |

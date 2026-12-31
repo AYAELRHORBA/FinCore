@@ -1,0 +1,8 @@
+resources:
+  dashboards:
+    fincore_operations:
+      display_name: FinCore - Financial operations
+      file_path: ../dashboard/fincore_operations.lvdash.json
+      warehouse_id: ${var.warehouse_id}
+      dataset_catalog: ${var.catalog}
+      dataset_schema: gold

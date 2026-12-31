@@ -1,0 +1,14 @@
+# No secret here. In the Lakeflow job, DBT_HOST and DBT_ACCESS_TOKEN are set by Databricks.
+# To run dbt from a laptop, export the DATABRICKS_* variables listed in .env.example.
+fincore:
+  target: databricks
+  outputs:
+    databricks:
+      type: databricks
+      method: http
+      catalog: "{{ var('catalog', 'fincore') }}"
+      schema: gold_build
+      host: "{{ env_var('DBT_HOST', env_var('DATABRICKS_HOST', '')) | replace('https://', '') }}"
+      http_path: "{{ var('http_path', env_var('DATABRICKS_HTTP_PATH', '')) }}"
+      token: "{{ env_var('DBT_ACCESS_TOKEN', env_var('DATABRICKS_TOKEN', '')) }}"
+      threads: 4

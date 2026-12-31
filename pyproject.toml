@@ -14,13 +14,23 @@ dependencies = ["PyYAML>=6.0"]
 
 [project.optional-dependencies]
 postgres = ["psycopg[binary]>=3.1"]
+# Everything needed to run the pipeline and the integration tests without Databricks.
+local = [
+    "deltalake==1.7.0",
+    "dbt-core==1.11.17",
+    "dbt-spark==1.11.1",
+    "pandas>=2.2",
+    "psycopg[binary]>=3.1",
+    "pyarrow>=17",
+    "pyspark==4.0.4",
+]
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["src"]
+pythonpath = ["src", "."]
 addopts = "-q"
 
 [tool.ruff]

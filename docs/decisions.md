@@ -14,3 +14,9 @@
 | 10 | Lakeflow Jobs for orchestration | Native dependencies, retries and run history |
 | 11 | GitHub Actions: Ruff + pytest | Fast, credential-free CI on every push and pull request |
 | 12 | Azure services, streaming and ML out of scope | Focus on reliable batch engineering |
+| 13 | dbt builds in `gold_build`, `publish` copies to `gold` | The dashboard never reads data that has not passed the quality gate |
+| 14 | Exception history is replaced one `as_of` at a time | Replaying a run gives the same events; `as_of` can only move forward |
+| 15 | Both sides of an equal-version conflict are quarantined | Neither version can be trusted; the accepted Silver row stays |
+| 16 | Pending payments are not exceptions | Their deadline has not passed; an exception opens when they become overdue |
+| 17 | One storage interface, with a local implementation | The same stages run on Databricks and in CI, without a cluster or credentials |
+| 18 | Bronze files are read by the driver | Batches hold a few thousand rows; much larger files would need `spark.read` |

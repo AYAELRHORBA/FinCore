@@ -1,0 +1,24 @@
+version: 2
+
+sources:
+  - name: silver
+    description: One current, valid row per business key, written by the PySpark Silver job.
+    database: "{{ var('catalog') if target.type == 'databricks' else var('silver_schema') }}"
+    schema: "{{ var('silver_schema') }}"
+    tables:
+      - name: payments
+        columns:
+          - name: payment_id
+            data_tests: [unique, not_null]
+      - name: settlements
+        columns:
+          - name: settlement_id
+            data_tests: [unique, not_null]
+          - name: payment_id
+            data_tests: [not_null]
+      - name: accounting
+        columns:
+          - name: entry_id
+            data_tests: [unique, not_null]
+          - name: payment_id
+            data_tests: [not_null]
