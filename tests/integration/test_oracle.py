@@ -123,7 +123,8 @@ def test_dashboard_queries_run_on_gold(workspace):
     write_landing(batches, expected, workspace.landing, "2026-01-01")
     workspace.run(AS_OF)
     for table in ("fact_transaction_reconciliation", "agg_daily_reconciliation",
-                  "reconciliation_exceptions", "exception_status_history"):
+                  "reconciliation_exceptions", "exception_status_history",
+                  "reconciliation_runs"):
         workspace.store.read("gold", table).createOrReplaceTempView(table)
 
     path = ROOT / "dashboard" / "fincore_operations.lvdash.json"
@@ -133,7 +134,7 @@ def test_dashboard_queries_run_on_gold(workspace):
         frame = workspace.spark.sql("".join(dataset["queryLines"]))
         assert frame.count() > 0
         columns[dataset["name"]] = set(frame.columns)
-    for item in dashboard["pages"][0]["layout"]:
+    for item in [item for page in dashboard["pages"] for item in page["layout"]]:
         for query in item["widget"].get("queries", []):
             fields = {f["name"] for f in query["query"]["fields"]}
             assert fields <= columns[query["query"]["datasetName"]], item["widget"]["name"]

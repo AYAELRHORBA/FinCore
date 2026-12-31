@@ -15,5 +15,4 @@ include:
 
 targets:
   dev:
-    mode: development
     default: true
