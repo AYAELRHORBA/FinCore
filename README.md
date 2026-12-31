@@ -31,6 +31,7 @@ publishes trustworthy Gold datasets and KPIs for reporting.
 - [Repository structure](#repository-structure)
 - [Getting started](#getting-started)
 - [Testing strategy](#testing-strategy)
+- [Results](#results)
 - [Scope](#scope)
 
 ---
@@ -340,6 +341,21 @@ Operations guide: [`docs/runbook.md`](docs/runbook.md).
 The pure-Python reconciliation module is the **test oracle** for the SQL Gold model: both must classify
 the deterministic acceptance scenarios identically. An integration test compares them payment by payment
 on 2,500 generated payments, and does the same for the Python and PySpark quality rules.
+
+## Results
+
+The pipeline ran on Databricks (serverless) for five daily batches, then once more with no new data. All
+six job runs succeeded, and the final statuses are identical to those of the local run:
+
+| Status | Payments |
+|---|---:|
+| `RECONCILED` | 8,102 (89.8%) |
+| `MISSING_SETTLEMENT` | 274 |
+| `ACCOUNTING_MISMATCH` | 196 |
+| `MISSING_ACCOUNTING` | 188 |
+| `AMOUNT_MISMATCH` | 175 |
+| `AMBIGUOUS_MATCH` | 90 |
+| **Eligible payments** | **9,025** |
 
 ## Scope
 
