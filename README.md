@@ -357,10 +357,6 @@ six job runs succeeded, and the final statuses are identical to those of the loc
 | `AMBIGUOUS_MATCH` | 90 |
 | **Eligible payments** | **9,025** |
 
-The pipeline has also run on Databricks (Free Edition): six runs that replay five daily deliveries, then one
-run with no new data. It classified 9,025 eligible payments, with 89.8% reconciled, and gave the same number
-of payments per status as the local run on the same data.
-
 ## Scope
 
 All data is **synthetic** and generated with a fixed seed. v1 deliberately keeps the business scope
